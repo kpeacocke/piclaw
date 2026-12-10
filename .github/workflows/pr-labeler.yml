@@ -51,7 +51,12 @@ jobs:
                 else empty end),
                 (if (.headRefName | startswith("dependabot/")) then "dependabot" else empty end),
                 (if (.headRefName | startswith("dependabot/pip/")) then "pip" else empty end),
-                (if (.headRefName | startswith("dependabot/github_actions/")) then "github-actions" else empty end)] | unique | .[]' |
+                (if (.headRefName | startswith("dependabot/github_actions/")) then "github-actions" else empty end),
+                (if (.title | test("^(feat|fix|perf|refactor)(\\(.+\\))?!:|breaking change"; "i")) then "breaking-change" else empty end),
+                (if (.title | test("^feat(\\(.+\\))?!?:"; "i")) then "feature" else empty end),
+                (if (.title | test("^(fix|perf|refactor)(\\(.+\\))?!?:"; "i")) then "fix" else empty end),
+                (if (.title | test("^(chore|build|ci|docs|test)(\\(.+\\))?!?:"; "i")) then "chore" else empty end),
+                (if (.title | test("deps?"; "i")) then "dependencies" else empty end)] | unique | .[]' |
               while read -r label; do
                 gh pr edit "$number" --add-label "$label"
               done
