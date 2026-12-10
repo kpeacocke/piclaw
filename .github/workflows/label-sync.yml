@@ -18,6 +18,7 @@ permissions:
 
 jobs:
   sync:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -25,3 +26,19 @@ jobs:
         uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           egress-policy: audit
+      - name: Checkout trusted label configuration
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Synchronise labels
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          ruby -ryaml -rjson -e 'puts JSON.generate(YAML.safe_load_file(".github/labels.yml"))' |
+            jq -c '.[]' | while read -r entry; do
+              gh label create "$(jq -r .name <<< "$entry")" \
+                --color "$(jq -r .color <<< "$entry")" \
+                --description "$(jq -r .description <<< "$entry")" --force
+            done
