@@ -19,6 +19,7 @@ concurrency:
 
 jobs:
   update_release_draft:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -29,3 +30,8 @@ jobs:
         uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           egress-policy: audit
+      - name: Update release draft
+        uses: release-drafter/release-drafter@e17016306915233cca7d6e026d689d18b1bb998b
+        with:
+          commitish: main
+          publish: false
