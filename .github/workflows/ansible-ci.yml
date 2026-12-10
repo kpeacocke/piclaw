@@ -42,6 +42,23 @@ jobs:
           pip install --require-hashes -r requirements-dev.lock
           ansible-galaxy collection install --no-cache -r collections/requirements.yml
 
+      - name: Verify locked direct dependencies satisfy manifest
+        run: |
+          python - <<'PY'
+          from importlib.metadata import version
+          from pathlib import Path
+          from packaging.requirements import Requirement
+          for line in Path("requirements-dev.txt").read_text().splitlines():
+              if not line.strip() or line.lstrip().startswith("#"):
+                  continue
+              req = Requirement(line)
+              if req.marker is None or req.marker.evaluate():
+                  installed = version(req.name)
+                  if not req.specifier.contains(installed):
+                      raise SystemExit(f"{req.name}: locked {installed} violates {req.specifier}")
+          PY
+          pip check
+
       - name: Run pre-commit
         run: pre-commit run --all-files
 
