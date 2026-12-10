@@ -5,12 +5,6 @@ env:
 
 on:
   pull_request:
-    paths:
-      - .devcontainer/**
-      - requirements-dev.txt
-      - requirements-dev.lock
-      - collections/requirements.yml
-      - .github/workflows/devcontainer-smoke.yml
   push:
     branches:
       - main
