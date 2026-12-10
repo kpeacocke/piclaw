@@ -5,12 +5,6 @@ env:
 
 on:
   pull_request:
-    paths:
-      - .devcontainer/**
-      - requirements-dev.txt
-      - requirements-dev.lock
-      - collections/requirements.yml
-      - .github/workflows/devcontainer-smoke.yml
   push:
     branches:
       - main
@@ -35,7 +29,7 @@ jobs:
 
     steps:
       - name: Harden the runner
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: audit
 
