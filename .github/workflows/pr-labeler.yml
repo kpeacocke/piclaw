@@ -6,6 +6,9 @@ env:
 on:
   pull_request:
     types: [opened, synchronize, reopened]
+  schedule:
+    - cron: '11,41 * * * *'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -19,3 +22,37 @@ jobs:
         uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: audit
+  apply-labels:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+    steps:
+      - name: Harden the runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+      - name: Label open PRs from trusted main
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          prs=$(gh pr list --state open --base main --limit 100 --json number)
+          while read -r number; do
+            gh pr view "$number" --json files,headRefName,title | jq -r '
+              [(.files[].path | if test("^(playbooks|roles|inventories|group_vars)/") then "ansible"
+                elif startswith(".github/workflows/") then "ci"
+                elif test("^(README.md|CONTRIBUTING.md)$|^\\.github/.*\\.md$") then "documentation"
+                elif test("^(requirements-dev\\.(txt|lock)|collections/requirements.yml)$") then "dependencies"
+                else empty end),
+                (if (.headRefName | startswith("dependabot/")) then "dependabot" else empty end),
+                (if (.headRefName | startswith("dependabot/pip/")) then "pip" else empty end),
+                (if (.headRefName | startswith("dependabot/github_actions/")) then "github-actions" else empty end)] | unique | .[]' |
+              while read -r label; do
+                gh pr edit "$number" --add-label "$label"
+              done
+          done < <(jq -r '.[].number' <<< "$prs")
