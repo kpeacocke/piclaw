@@ -1,43 +1,63 @@
 name: dependabot-auto-merge
 
 on:
-  pull_request_target:
-    types: [opened, reopened, synchronize, ready_for_review]
+  schedule:
+    - cron: '13,43 * * * *'
+  workflow_dispatch:
 
 permissions:
   contents: read
 
-env:
-  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+concurrency:
+  group: dependabot-auto-merge
+  cancel-in-progress: false
 
 jobs:
   auto-approve-and-merge:
-    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      pull-requests: write
+    timeout-minutes: 10
     steps:
       - name: Harden the runner
         uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           egress-policy: audit
-
-      - name: Update branch when behind
+      - name: Reconcile approved Dependabot PRs
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ secrets.PICLAW_AUTOMERGE_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
         run: |
-          MERGE_STATE="$(gh pr view "${PR_NUMBER}" --repo "${{ github.repository }}" --json mergeStateStatus --jq '.mergeStateStatus')"
-          if [[ "${MERGE_STATE}" == "BEHIND" ]]; then
-            gh api \
-              --method PUT \
-              "repos/${{ github.repository }}/pulls/${PR_NUMBER}/update-branch"
+          set -euo pipefail
+          if [[ -z "$GH_TOKEN" ]]; then
+            echo "::error::Configure the repository-scoped PICLAW_AUTOMERGE_TOKEN Actions secret."
+            exit 1
           fi
-
-      - name: Enable auto-merge
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: |
-          gh pr merge "${PR_NUMBER}" --repo "${{ github.repository }}" --auto --rebase --delete-branch=false
+          prs=$(gh pr list --base main --state open --author app/dependabot --limit 100 --json number)
+          while read -r number; do
+            pr=$(gh pr view "$number" --json author,isCrossRepository,isDraft,headRefOid,reviewDecision,reviews,mergeStateStatus)
+            sha=$(jq -r '.headRefOid' <<< "$pr")
+            if ! jq -e --arg owner "$OWNER" --arg sha "$sha" '
+              .author.is_bot == true and
+              (.author.login == "app/dependabot" or .author.login == "dependabot[bot]" or .author.login == "dependabot") and
+              (.isCrossRepository | not) and (.isDraft | not) and
+              .reviewDecision != "CHANGES_REQUESTED" and
+              ([.reviews[] | select(.author.login == $owner and
+                (.state == "APPROVED" or .state == "CHANGES_REQUESTED" or .state == "DISMISSED"))]
+                | sort_by(.submittedAt) | last |
+                .state == "APPROVED" and .commit.oid == $sha)
+            ' <<< "$pr" >/dev/null; then
+              echo "PR #$number: no current owner approval or ineligible"
+              continue
+            fi
+            if ! gh pr checks "$number" --required || ! gh pr checks "$number"; then
+              echo "PR #$number: checks not passing"
+              continue
+            fi
+            if [[ $(jq -r '.mergeStateStatus' <<< "$pr") != CLEAN ]]; then
+              echo "PR #$number: not cleanly mergeable"
+              continue
+            fi
+            gh pr merge "$number" --auto --rebase --match-head-commit "$sha" --delete-branch=false
+            break
+          done < <(jq -r '.[].number' <<< "$prs")
